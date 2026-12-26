@@ -23,22 +23,11 @@ function extractAllProperties(obj: object): (string | symbol)[] {
 }
 
 function _getSizeOfObject(seen: WeakSet<object>, object: object): number {
-  if (object == null) {
-    return 0;
-  }
-
   let bytes = 0;
   const properties = extractAllProperties(object);
   const calc = getCalculator(seen);
   for (const key of properties) {
     const val = (object as Record<string | symbol, unknown>)[key];
-    if (typeof val === 'object' && val != null && !Array.isArray(val)) {
-      if (seen.has(val as object)) {
-        continue;
-      }
-      seen.add(val as object);
-    }
-
     bytes += calc(key);
     try {
       bytes += calc(val);
@@ -54,10 +43,6 @@ function _getSizeOfObject(seen: WeakSet<object>, object: object): number {
 
 function getCalculator(seen: WeakSet<object>): SizeCalculator {
   return function calculator(obj: unknown): number {
-    if (Buffer.isBuffer(obj)) {
-      return (obj as Buffer).length;
-    }
-
     switch (typeof obj) {
       case 'string':
         return obj.length * ECMA_SIZES.STRING;
@@ -70,14 +55,17 @@ function getCalculator(seen: WeakSet<object>): SizeCalculator {
           ? (Symbol.keyFor(obj) as string).length * ECMA_SIZES.STRING
           : (obj.toString().length - 8) * ECMA_SIZES.STRING;
       case 'object':
+        if (obj === null || seen.has(obj)) {
+          return 0;
+        }
+        seen.add(obj);
+        if (Buffer.isBuffer(obj)) {
+          return obj.length;
+        }
         if (Array.isArray(obj)) {
-          if (seen.has(obj)) {
-            return 0;
-          }
-          seen.add(obj);
           return obj.map(getCalculator(seen)).reduce((acc, curr) => acc + curr, 0);
         }
-        return _getSizeOfObject(seen, obj as object);
+        return _getSizeOfObject(seen, obj);
       default:
         return 0;
     }
